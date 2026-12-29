@@ -5,37 +5,31 @@ import string
 import subprocess
 from datetime import date
 from datetime import datetime
+from email.message import EmailMessage
 from typing import Optional
 from zoneinfo import ZoneInfo  # Python 3.9+, or use pytz for older versions
-import asyncio
-from email.message import EmailMessage
-import aiosmtplib
 
-import httpx
+import aiosmtplib
 import pytz
 from dotenv import load_dotenv
 from fastapi import HTTPException, status
 from jinja2 import Environment, FileSystemLoader
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.constants import (
-    total_appointments_basic_plan,
-    total_appointments_professional_plan,
     mysql_backup_dir,
-    total_staff_doctor_professional_plan,
 )
 from src.database import SessionLocal
 from src.database import hostname, mysql_username, mysql_password, database
 from src.models.enums import AppointmentStatus
 from src.schemas.tables.appointments import Appointment
+from src.schemas.tables.patients import Patient
 from src.schemas.tables.staff import Staff
 from src.schemas.tables.subscription import Subscription
 from src.schemas.tables.users import User
-from src.schemas.tables.patients import Patient
 
 load_dotenv()
 
@@ -57,76 +51,75 @@ async def send_otp_email(to_email, otp):
 
 
 async def send_msg_on_email(
-    to_email,
-    text_message: str = None,
-    html_message: str = None,
-    Subject="SmartHeal App",
+        to_email,
+        text_message: str = None,
+        html_message: str = None,
+        Subject="SmartHeal App",
 ):
-    # msg = EmailMessage()
-    # msg["Subject"] = Subject #"Test Email from SmartHeal Backend"
-    # msg["From"] = os.getenv("SMTP_USER") #"support@smarthealapp.com"
-    # msg["To"] = to_email #"recipient@example.com"
-    
-    # # Set plain text content first
-    # plain_text = text_message or "Please view this email in an HTML-compatible client."
-    # msg.set_content(plain_text)
+    msg = EmailMessage()
+    msg["Subject"] = Subject  # "Test Email from SmartHeal Backend"
+    msg["From"] = os.getenv("SMTP_USER")  # "support@smarthealapp.com"
+    msg["To"] = to_email  # "recipient@example.com"
 
-    # # Attach HTML version if provided
-    # if html_message:
-    #     msg.add_alternative(html_message, subtype="html")
+    # Set plain text content first
+    plain_text = text_message or "Please view this email in an HTML-compatible client."
+    msg.set_content(plain_text)
 
-    # # Option A: SSL via Port 465 (Recommended for Workspace Email)
-    # await aiosmtplib.send(
-    #     msg,
-    #     hostname="smtpout.secureserver.net",
-    #     port=465,
-    #     start_tls=True,
-    #     # port=465,
-    #     # use_tls=True,
-    #     username= os.getenv("SMTP_USER"),  #"support@smarthealapp.com",
-    #     password= os.getenv("SMTP_PASSWORD") #"YOUR_GODADDY_EMAIL_PASSWORD",
-    #     timeout=15.0,  # Explicit timeout prevents indefinite hanging
-    # )
-    # print("Email sent successfully!")
+    # Attach HTML version if provided
+    if html_message:
+        msg.add_alternative(html_message, subtype="html")
+
+    # Option A: SSL via Port 465 (Recommended for Workspace Email)
+    await aiosmtplib.send(
+        msg,
+        hostname="smtpout.secureserver.net",
+        port=465,
+        use_tls=True,  # 465 is TLS from the start; start_tls is only for port 587
+        username=os.getenv("SMTP_USER"),  # "support@smarthealapp.com",
+        password=os.getenv("SMTP_PASSWORD"),  # "YOUR_GODADDY_EMAIL_PASSWORD",
+        timeout=15.0  # Explicit timeout prevents indefinite hanging
+    )
+    print("Email sent successfully!")
+
 
 
 # if __name__ == "__main__":
 #     asyncio.run(send_godaddy_email())
 
-    
-    BREVO_API_KEY = os.getenv("BREVO_API_KEY")
-    BREVO_URL = "https://api.brevo.com/v3/smtp/email"
-    from_email = os.getenv("SMTP_USER")
 
-    headers = {
-        "accept": "application/json",
-        "api-key": BREVO_API_KEY,
-        "content-type": "application/json",
-    }
-
-    payload = {
-        "sender": {"name": "SmartHeal App", "email": from_email},
-        "to": [{"email": to_email}],
-        "subject": Subject,
-    }
-    if text_message:
-        payload["textContent"] = text_message
-    elif html_message:
-        payload["htmlContent"] = html_message
-    else:
-        payload["textContent"] = "Hello from SmartHeal App!"
-
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(BREVO_URL, headers=headers, json=payload)
-        if response.status_code in (200, 201, 202):
-            print("Email sent successfully via Brevo API:", response.json())
-            return response.json()
-        else:
-            print(
-                f"Failed to send email via Brevo. Status: {response.status_code}, Body: {response.text}"
-            )
-            response.raise_for_status()
-        # return {"status": response.status_code, "message": "Email sent successfully"}
+# BREVO_API_KEY = os.getenv("BREVO_API_KEY")
+# BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+# from_email = os.getenv("SMTP_USER")
+#
+# headers = {
+#     "accept": "application/json",
+#     "api-key": BREVO_API_KEY,
+#     "content-type": "application/json",
+# }
+#
+# payload = {
+#     "sender": {"name": "SmartHeal App", "email": from_email},
+#     "to": [{"email": to_email}],
+#     "subject": Subject,
+# }
+# if text_message:
+#     payload["textContent"] = text_message
+# elif html_message:
+#     payload["htmlContent"] = html_message
+# else:
+#     payload["textContent"] = "Hello from SmartHeal App!"
+#
+# async with httpx.AsyncClient(timeout=10.0) as client:
+#     response = await client.post(BREVO_URL, headers=headers, json=payload)
+#     if response.status_code in (200, 201, 202):
+#         print("Email sent successfully via Brevo API:", response.json())
+#         return response.json()
+#     else:
+#         print(
+#             f"Failed to send email via Brevo. Status: {response.status_code}, Body: {response.text}"
+#         )
+#         response.raise_for_status()
+#     # return {"status": response.status_code, "message": "Email sent successfully"}
 
 
 def validate_user_fields(values, cls):
@@ -146,7 +139,7 @@ def validate_user_fields(values, cls):
 
     # Email validation
     if "email" in cls.model_fields and not EMAIL_REGEX.fullmatch(
-        values.email
+            values.email
     ):  # "email" in values and not values["email"].isalnum() and not EMAIL_REGEX.fullmatch(values.email): #
         errors.append(
             InitErrorDetails(
@@ -158,7 +151,7 @@ def validate_user_fields(values, cls):
 
     # Username validation
     if "username" in cls.model_fields and not USERNAME_REGEX.fullmatch(
-        values.username
+            values.username
     ):  # "username" in values and not values["username"].isalnum() and not USERNAME_REGEX.fullmatch(values.username): #
         errors.append(
             InitErrorDetails(
@@ -171,11 +164,11 @@ def validate_user_fields(values, cls):
     # Password validation
     # password can be NOne in setting page, as user only update mobile
     if (
-        "password" in cls.model_fields and values.password is None
+            "password" in cls.model_fields and values.password is None
     ):  # "password" in values and values.password is None: # :
         return values
     elif "password" in cls.model_fields and not PASSWORD_REGEX.fullmatch(
-        values.password
+            values.password
     ):  # "password" in values and not PASSWORD_REGEX.fullmatch(values.password):#"password" in cls.model_fields and not PASSWORD_REGEX.fullmatch(values.password):
         errors.append(
             InitErrorDetails(
@@ -220,13 +213,13 @@ def save_data_to_db(data: dict, db_model, db_session):
 
 
 def get_appointment_status(
-    appointment_date_time: datetime, comparision_date_time: Optional[datetime] = None
+        appointment_date_time: datetime, comparision_date_time: Optional[datetime] = None
 ) -> str:
     if comparision_date_time is None:
         comparision_date_time = datetime.now(pytz.timezone("Asia/Kolkata"))
     if (
-        appointment_date_time.tzinfo is None
-        or appointment_date_time.tzinfo.utcoffset(appointment_date_time) is None
+            appointment_date_time.tzinfo is None
+            or appointment_date_time.tzinfo.utcoffset(appointment_date_time) is None
     ):
         # It's naive — localize it
         appointment_date_time = pytz.timezone("Asia/Kolkata").localize(
