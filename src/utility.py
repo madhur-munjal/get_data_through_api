@@ -7,6 +7,9 @@ from datetime import date
 from datetime import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo  # Python 3.9+, or use pytz for older versions
+import asyncio
+from email.message import EmailMessage
+import aiosmtplib
 
 import httpx
 import pytz
@@ -22,10 +25,8 @@ from sqlalchemy.orm import Session
 from src.constants import (
     total_appointments_basic_plan,
     total_appointments_professional_plan,
-    total_staff_basic_plans,
-    total_staff_professional_plan,
     mysql_backup_dir,
-total_staff_doctor_professional_plan
+    total_staff_doctor_professional_plan,
 )
 from src.database import SessionLocal
 from src.database import hostname, mysql_username, mysql_password, database
@@ -61,11 +62,42 @@ async def send_msg_on_email(
     html_message: str = None,
     Subject="SmartHeal App",
 ):
+    # msg = EmailMessage()
+    # msg["Subject"] = Subject #"Test Email from SmartHeal Backend"
+    # msg["From"] = os.getenv("SMTP_USER") #"support@smarthealapp.com"
+    # msg["To"] = to_email #"recipient@example.com"
+    
+    # # Set plain text content first
+    # plain_text = text_message or "Please view this email in an HTML-compatible client."
+    # msg.set_content(plain_text)
+
+    # # Attach HTML version if provided
+    # if html_message:
+    #     msg.add_alternative(html_message, subtype="html")
+
+    # # Option A: SSL via Port 465 (Recommended for Workspace Email)
+    # await aiosmtplib.send(
+    #     msg,
+    #     hostname="smtpout.secureserver.net",
+    #     port=465,
+    #     start_tls=True,
+    #     # port=465,
+    #     # use_tls=True,
+    #     username= os.getenv("SMTP_USER"),  #"support@smarthealapp.com",
+    #     password= os.getenv("SMTP_PASSWORD") #"YOUR_GODADDY_EMAIL_PASSWORD",
+    #     timeout=15.0,  # Explicit timeout prevents indefinite hanging
+    # )
+    # print("Email sent successfully!")
+
+
+# if __name__ == "__main__":
+#     asyncio.run(send_godaddy_email())
+
+    
     BREVO_API_KEY = os.getenv("BREVO_API_KEY")
     BREVO_URL = "https://api.brevo.com/v3/smtp/email"
     from_email = os.getenv("SMTP_USER")
 
-    # def send_email(to_email: str, subject: str, text_content: str):
     headers = {
         "accept": "application/json",
         "api-key": BREVO_API_KEY,
@@ -79,12 +111,22 @@ async def send_msg_on_email(
     }
     if text_message:
         payload["textContent"] = text_message
-    if html_message:
+    elif html_message:
         payload["htmlContent"] = html_message
+    else:
+        payload["textContent"] = "Hello from SmartHeal App!"
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=10.0) as client:
         response = await client.post(BREVO_URL, headers=headers, json=payload)
-        return {"status": response.status_code, "message": "Email sent successfully"}
+        if response.status_code in (200, 201, 202):
+            print("Email sent successfully via Brevo API:", response.json())
+            return response.json()
+        else:
+            print(
+                f"Failed to send email via Brevo. Status: {response.status_code}, Body: {response.text}"
+            )
+            response.raise_for_status()
+        # return {"status": response.status_code, "message": "Email sent successfully"}
 
 
 def validate_user_fields(values, cls):
@@ -355,7 +397,7 @@ def get_appointments_left_by_doctor(db: Session, doctor_id) -> int:
     return -1  # as we are not using appointment credit for now, so returning -1 as unlimited appointments
 
 
-def get_staff_left_count(db: Session, doctor_id) -> bool:
+def get_staff_left_count(db: Session, doctor_id) -> int:
     # plan_name: str, current_staff_count: int
 
     today = date.today()
@@ -371,12 +413,8 @@ def get_staff_left_count(db: Session, doctor_id) -> bool:
         .first()
     )
     if active_subscription:
-        if active_subscription.plan.name == "Professional":
-            limit = total_staff_professional_plan
-        elif active_subscription.plan.name == "Basic":
-            limit = total_staff_basic_plans
-        else:
-            limit = None
+        user = db.query(User).filter(User.id == doctor_id).one()
+        limit = user.staff_limit
     else:
         limit = 0
 
@@ -386,34 +424,34 @@ def get_staff_left_count(db: Session, doctor_id) -> bool:
     return limit - current_staff_count
 
 
-def get_staff_left_doctor_count(db: Session, doctor_id) -> bool:
-    # plan_name: str, current_staff_count: int
-    today = date.today()
-    active_subscription = (
-        db.query(Subscription)
-        .filter(
-            Subscription.user_id == doctor_id,
-            Subscription.start_date <= today,
-            Subscription.end_date >= today,
-            Subscription.is_active == True,
-        )
-        .order_by(Subscription.start_date.desc())
-        .first()
-    )
-    if active_subscription:
-        if active_subscription.plan.name == "Professional":
-            limit = total_staff_doctor_professional_plan
-        else:
-            # return 0
-            limit = 0
-    else:
-        # return 0
-        limit = 0
+# def get_staff_left_doctor_count(db: Session, doctor_id) -> bool:
+#     # plan_name: str, current_staff_count: int
+#     today = date.today()
+#     active_subscription = (
+#         db.query(Subscription)
+#         .filter(
+#             Subscription.user_id == doctor_id,
+#             Subscription.start_date <= today,
+#             Subscription.end_date >= today,
+#             Subscription.is_active == True,
+#         )
+#         .order_by(Subscription.start_date.desc())
+#         .first()
+#     )
+#     if active_subscription:
+#         if active_subscription.plan.name == "Professional":
+#             limit = total_staff_doctor_professional_plan
+#         else:
+#             # return 0
+#             limit = 0
+#     else:
+#         # return 0
+#         limit = 0
 
-    current_staff_doctor_count = (
-        db.query(Staff).filter_by(doc_id=doctor_id, role="doctor").count()
-    )  # Staff count for the doctor
-    return limit - current_staff_doctor_count
+#     current_staff_doctor_count = (
+#         db.query(Staff).filter_by(doc_id=doctor_id, role="doctor").count()
+#     )  # Staff count for the doctor
+#     return limit - current_staff_doctor_count
 
 def backup_mysql():
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
