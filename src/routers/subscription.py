@@ -40,10 +40,10 @@ router = APIRouter(
 # 📥 Create a new subscription
 @router.post("", response_model=APIResponse[SubscriptionRead])
 def create_subscription(
-    subscription: SubscriptionCreate,
-    db: Session = Depends(get_db),
-    doctor_id: UUID = Depends(get_current_doctor_id),
-    dependencies=Depends(require_owner),
+        subscription: SubscriptionCreate,
+        db: Session = Depends(get_db),
+        doctor_id: UUID = Depends(get_current_doctor_id),
+        dependencies=Depends(require_owner),
 ):
     input_data = subscription.dict()
     doctor_id = str(doctor_id)
@@ -56,15 +56,15 @@ def create_subscription(
     plan_details = db.query(Plan).filter_by(id=subscription.plan_id).first()
     if plan_details.name == "Basic":
         input_data["appointment_credits"] = (
-            total_appointments_basic_plan + appointments_left
+                total_appointments_basic_plan + appointments_left
         )
     elif plan_details.name == "Professional":
         input_data["appointment_credits"] = (
-            total_appointments_professional_plan + appointments_left
+                total_appointments_professional_plan + appointments_left
         )
     else:
         input_data["appointment_credits"] = (
-            subscription.appointment_credits + appointments_left
+                subscription.appointment_credits + appointments_left
         )
     new_sub = Subscription(**input_data)
     db.add(new_sub)
@@ -83,9 +83,9 @@ def create_subscription(
     "/send_subscription_details_on_mail", response_model=APIResponse[SubscriptionRead]
 )
 async def send_subscription_details_on_mail(
-    plan_details: PlanDetailsOnMail,
-    db: Session = Depends(get_db),
-    doctor_id: UUID = Depends(get_current_doctor_id),
+        plan_details: PlanDetailsOnMail,
+        db: Session = Depends(get_db),
+        doctor_id: UUID = Depends(get_current_doctor_id),
 ):
     db_user = db.query(User).filter_by(id=doctor_id).first()
     if not db_user:
@@ -196,7 +196,7 @@ async def send_subscription_details_on_mail(
 
 @router.get("/get_subscription", response_model=APIResponse)
 def get_subscription(
-    db: Session = Depends(get_db), doctor_id: UUID = Depends(get_current_doctor_id)
+        db: Session = Depends(get_db), doctor_id: UUID = Depends(get_current_doctor_id)
 ):
     all_subscription_details = (
         db.query(Subscription).filter(Subscription.user_id == doctor_id).all()
@@ -271,3 +271,43 @@ def get_subscription(
 #         message=f"New staff account has been created successfully!",
 #         data=sub,
 #     ).model_dump()
+
+from pydantic import BaseModel
+
+
+class ContactDetails(BaseModel):
+    name: str
+    phone: str
+    email: str
+
+
+@router.post("/send_contact_details_on_mail", response_model=APIResponse)
+async def send_contact_details_on_mail(
+        contact_details: ContactDetails,
+        db: Session = Depends(get_db),
+):
+    subject = "New Contact Details Submission"
+    body = f"""
+    Dear team,
+
+    A new contact submission has been received:
+
+    Contact Details:
+    - Name: {contact_details.name}
+    - Phone: {contact_details.phone}
+    - Email: {contact_details.email}
+    - Time: {datetime.now()}
+
+    Please follow up with the provided contact details.
+
+    Best regards,
+    SmartHeal App Management Team
+    """
+    await send_msg_on_email(
+        to_email=os.getenv("from_email_id"), text_message=body, Subject=subject
+    )
+    return APIResponse(
+        status_code=200,
+        success=True,
+        message="Contact details have been sent successfully!",
+    ).model_dump()
